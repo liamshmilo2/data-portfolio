@@ -45,15 +45,23 @@ def clean_games(df: pd.DataFrame) -> pd.DataFrame:
     return out
 
 
-def to_team_games(df: pd.DataFrame, season: int = 2021) -> pd.DataFrame:
+def to_team_games(df: pd.DataFrame, season: int = 2021,
+                  regular_season_only: bool = True) -> pd.DataFrame:
     """One row per team per game (long format) for a single season.
 
     games.csv is one row per game, which cannot answer per-team questions.
     This stacks the home and away sides so each team has its own row with
     its own win flag. Default season 2021 = 2021-22, the last full season
     in the file.
+
+    The file also contains preseason and playoff games (found 2026-12-28:
+    86-110 games per team in 2021-22 instead of 82). GAME_ID's first digit
+    encodes the type: 1 = preseason, 2 = regular season, 4 = playoffs.
+    Regular season only is the default, so each team has exactly 82 games.
     """
     season_df = df[df["SEASON"] == season]
+    if regular_season_only:
+        season_df = season_df[season_df["GAME_ID"] // 10_000_000 == 2]
     if season_df.empty:
         raise ValueError(f"No games for SEASON={season}. Available: "
                          f"{sorted(df['SEASON'].dropna().unique())}")
