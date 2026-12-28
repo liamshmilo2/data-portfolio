@@ -1,0 +1,150 @@
+"""Reusable functions for the NBA week-1 analysis.
+
+Infrastructure (loading, cleaning, reshaping, merging) is implemented and
+tested, so session time goes to the analysis itself. The three analysis
+functions are yours to implement in VS Code with your coding agent, then
+import from notebooks/nba_analysis.ipynb.
+
+Dataset: Kaggle "NBA Games" (games.csv + games_details.csv), seasons
+2004-2022. In games.csv, SEASON is the year the season started
+(e.g. 2021 = the 2021-22 season) and each row is one game.
+games_details.csv is one row per player per game and has no win column.
+"""
+import pandas as pd
+
+GAMES_COLUMNS = [
+    "GAME_DATE_EST", "GAME_ID", "HOME_TEAM_ID", "VISITOR_TEAM_ID",
+    "SEASON", "PTS_home", "PTS_away", "HOME_TEAM_WINS",
+]
+DETAILS_COLUMNS = ["GAME_ID", "TEAM_ID", "FGA", "FG3A", "FTA", "TO"]
+
+
+# --------------------------------------------------------------------------
+# Infrastructure: implemented. Read it, run it, be ready to explain it.
+# --------------------------------------------------------------------------
+
+def load_games(path: str) -> pd.DataFrame:
+    """Load games.csv, parse dates, and fail loudly if columns are missing."""
+    df = pd.read_csv(path, parse_dates=["GAME_DATE_EST"])
+    missing = [c for c in GAMES_COLUMNS if c not in df.columns]
+    if missing:
+        raise ValueError(f"games.csv is missing expected columns: {missing}")
+    return df
+
+
+def clean_games(df: pd.DataFrame) -> pd.DataFrame:
+    """Drop duplicate game IDs and incomplete games; print what was removed."""
+    before = len(df)
+    out = (
+        df.drop_duplicates(subset="GAME_ID")
+          .dropna(subset=["HOME_TEAM_WINS", "PTS_home", "PTS_away"])
+          .sort_values("GAME_DATE_EST")
+          .reset_index(drop=True)
+    )
+    print(f"clean_games: {before} -> {len(out)} rows ({before - len(out)} removed)")
+    return out
+
+
+def to_team_games(df: pd.DataFrame, season: int = 2021) -> pd.DataFrame:
+    """One row per team per game (long format) for a single season.
+
+    games.csv is one row per game, which cannot answer per-team questions.
+    This stacks the home and away sides so each team has its own row with
+    its own win flag. Default season 2021 = 2021-22, the last full season
+    in the file.
+    """
+    season_df = df[df["SEASON"] == season]
+    if season_df.empty:
+        raise ValueError(f"No games for SEASON={season}. Available: "
+                         f"{sorted(df['SEASON'].dropna().unique())}")
+    home = pd.DataFrame({
+        "GAME_ID": season_df["GAME_ID"],
+        "GAME_DATE_EST": season_df["GAME_DATE_EST"],
+        "TEAM_ID": season_df["HOME_TEAM_ID"],
+        "OPPONENT_ID": season_df["VISITOR_TEAM_ID"],
+        "IS_HOME": 1,
+        "WIN": season_df["HOME_TEAM_WINS"].astype(int),
+        "PTS_FOR": season_df["PTS_home"],
+        "PTS_AGAINST": season_df["PTS_away"],
+    })
+    away = pd.DataFrame({
+        "GAME_ID": season_df["GAME_ID"],
+        "GAME_DATE_EST": season_df["GAME_DATE_EST"],
+        "TEAM_ID": season_df["VISITOR_TEAM_ID"],
+        "OPPONENT_ID": season_df["HOME_TEAM_ID"],
+        "IS_HOME": 0,
+        "WIN": 1 - season_df["HOME_TEAM_WINS"].astype(int),
+        "PTS_FOR": season_df["PTS_away"],
+        "PTS_AGAINST": season_df["PTS_home"],
+    })
+    return (
+        pd.concat([home, away], ignore_index=True)
+          .sort_values(["TEAM_ID", "GAME_DATE_EST"])
+          .reset_index(drop=True)
+    )
+
+
+def build_team_game_details(games: pd.DataFrame,
+                            details: pd.DataFrame,
+                            season: int = 2021) -> pd.DataFrame:
+    """Team-level shooting per game, with the win flag attached (for Q3).
+
+    games_details.csv is player-level with no win column, so: aggregate to
+    GAME_ID + TEAM_ID, then merge with the long-format games to get WIN.
+    Adds FG3_RATE (3PA/FGA, pace-free) and PACE_PROXY (possessions estimate).
+    """
+    missing = [c for c in DETAILS_COLUMNS if c not in details.columns]
+    if missing:
+        raise ValueError(f"games_details.csv is missing columns: {missing}")
+    team_shots = (
+        details.groupby(["GAME_ID", "TEAM_ID"], as_index=False)[["FGA", "FG3A", "FTA", "TO"]]
+               .sum()
+    )
+    merged = to_team_games(games, season=season).merge(
+        team_shots, on=["GAME_ID", "TEAM_ID"], how="inner"
+    )
+    merged["FG3_RATE"] = merged["FG3A"] / merged["FGA"]
+    merged["PACE_PROXY"] = merged["FGA"] + 0.44 * merged["FTA"] + merged["TO"]
+    return merged
+
+
+# --------------------------------------------------------------------------
+# Analysis: yours to implement. Predict each result BEFORE running it.
+# --------------------------------------------------------------------------
+
+def home_advantage(df: pd.DataFrame) -> dict:
+    """Q1: Home win rate vs 50%: binomial test (p-value) + effect size.
+
+    TODO (tonight): use scipy.stats.binomtest on HOME_TEAM_WINS, and
+    Cohen's h = 2*arcsin(sqrt(p)) - 2*arcsin(sqrt(0.5)).
+    Return {"n_games": ..., "home_win_rate": ..., "p_value": ...,
+            "cohens_h": ...}.
+    Decide first: all seasons, or one season? Say why in the notebook.
+    """
+    raise NotImplementedError
+
+
+def second_half_improvement(df: pd.DataFrame, season: int = 2021,
+                            min_games_per_half: int = 15) -> pd.DataFrame:
+    """Q2: Per team, win% in half 2 minus win% in half 1 (2021-22 only).
+
+    TODO (Thursday): start from to_team_games(df, season). Number each
+    team's games in date order (groupby TEAM_ID, cumcount); half 1 is the
+    first 41 games, half 2 the rest (82-game season). Aggregate win% per
+    team per half, keep teams with >= min_games_per_half in each half,
+    return sorted by improvement descending.
+    """
+    raise NotImplementedError
+
+
+def three_point_analysis(games: pd.DataFrame, details: pd.DataFrame,
+                         season: int = 2021) -> dict:
+    """Q3: Do teams that shoot more threes win more -- controlling for pace?
+
+    TODO (Thursday): start from build_team_game_details(games, details,
+    season). Raw FG3A is confounded by pace (more possessions -> more shots
+    of every kind), so compare FG3_RATE in wins vs losses and/or correlate
+    FG3_RATE with WIN; report an effect size, not just a p-value.
+    Correlation is not causation here: say why in the notebook.
+    """
+    raise NotImplementedError
