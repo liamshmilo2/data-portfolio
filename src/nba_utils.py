@@ -161,18 +161,73 @@ def home_advantage(df: pd.DataFrame) -> dict:
         "cohens_h": round(cohens_h, 4),
     }
 
+NBA_TEAMS = {
+    1610612737: "Atlanta Hawks",
+    1610612738: "Boston Celtics",
+    1610612739: "Cleveland Cavaliers",
+    1610612740: "New Orleans Pelicans",
+    1610612741: "Chicago Bulls",
+    1610612742: "Dallas Mavericks",
+    1610612743: "Denver Nuggets",
+    1610612744: "Golden State Warriors",
+    1610612745: "Houston Rockets",
+    1610612746: "LA Clippers",
+    1610612747: "Los Angeles Lakers",
+    1610612748: "Miami Heat",
+    1610612749: "Milwaukee Bucks",
+    1610612750: "Minnesota Timberwolves",
+    1610612751: "Brooklyn Nets",
+    1610612752: "New York Knicks",
+    1610612753: "Orlando Magic",
+    1610612754: "Indiana Pacers",
+    1610612755: "Philadelphia 76ers",
+    1610612756: "Phoenix Suns",
+    1610612757: "Portland Trail Blazers",
+    1610612758: "Sacramento Kings",
+    1610612759: "San Antonio Spurs",
+    1610612760: "Oklahoma City Thunder",
+    1610612761: "Toronto Raptors",
+    1610612762: "Utah Jazz",
+    1610612763: "Memphis Grizzlies",
+    1610612764: "Washington Wizards",
+    1610612765: "Detroit Pistons",
+    1610612766: "Charlotte Hornets",
+}
+
 
 def second_half_improvement(df: pd.DataFrame, season: int = 2021,
                             min_games_per_half: int = 15) -> pd.DataFrame:
-    """Q2: Per team, win% in half 2 minus win% in half 1 (2021-22 only).
+    """Q2: Per team, win% in half 2 minus win% in half 1 (2021-22 only)."""
+    team_games = to_team_games(df, season=season)
 
-    TODO (Thursday): start from to_team_games(df, season). Number each
-    team's games in date order (groupby TEAM_ID, cumcount); half 1 is the
-    first 41 games, half 2 the rest (82-game season). Aggregate win% per
-    team per half, keep teams with >= min_games_per_half in each half,
-    return sorted by improvement descending.
-    """
-    raise NotImplementedError
+    # מספור המשחקים לכל קבוצה לפי תאריך (0..81) וחלוקה לשני חצאים
+    team_games["GAME_NUM"] = team_games.groupby("TEAM_ID").cumcount()
+    team_games["HALF"] = team_games["GAME_NUM"].apply(lambda x: 1 if x < 41 else 2)
+
+    # חישוב אחוז ניצחונות ומספר משחקים לכל קבוצה בכל חצי
+    summary = (
+        team_games.groupby(["TEAM_ID", "HALF"])["WIN"]
+                  .agg(["mean", "count"])
+                  .unstack("HALF")
+    )
+
+    # סינון לפי מינימום משחקים בכל חצי
+    valid = (summary["count"][1] >= min_games_per_half) & (summary["count"][2] >= min_games_per_half)
+    summary = summary[valid]
+
+    # בניית טבלת תוצאות נקייה עם שם קבוצה
+    result = pd.DataFrame({
+        "TEAM_ID": summary.index,
+        "TEAM_NAME": summary.index.map(NBA_TEAMS),
+        "HALF1_WIN_PCT": summary["mean"][1].round(4),
+        "HALF2_WIN_PCT": summary["mean"][2].round(4),
+        "HALF1_GAMES": summary["count"][1].astype(int),
+        "HALF2_GAMES": summary["count"][2].astype(int),
+    }).reset_index(drop=True)
+
+    result["IMPROVEMENT"] = (result["HALF2_WIN_PCT"] - result["HALF1_WIN_PCT"]).round(4)
+
+    return result.sort_values("IMPROVEMENT", ascending=False).reset_index(drop=True)
 
 
 def three_point_analysis(games: pd.DataFrame, details: pd.DataFrame,
