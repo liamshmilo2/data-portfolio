@@ -12,7 +12,7 @@ games_details.csv is one row per player per game and has no win column.
 """
 import pandas as pd
 import math
-from scipy.stats import binomtest
+from scipy.stats import binomtest, ttest_ind
 
 GAMES_COLUMNS = [
     "GAME_DATE_EST", "GAME_ID", "HOME_TEAM_ID", "VISITOR_TEAM_ID",
@@ -232,12 +232,33 @@ def second_half_improvement(df: pd.DataFrame, season: int = 2021,
 
 def three_point_analysis(games: pd.DataFrame, details: pd.DataFrame,
                          season: int = 2021) -> dict:
-    """Q3: Do teams that shoot more threes win more -- controlling for pace?
+    """Q3: Do teams that shoot more threes win more -- controlling for pace?"""
+    merged = build_team_game_details(games, details, season=season)
 
-    TODO (Thursday): start from build_team_game_details(games, details,
-    season). Raw FG3A is confounded by pace (more possessions -> more shots
-    of every kind), so compare FG3_RATE in wins vs losses and/or correlate
-    FG3_RATE with WIN; report an effect size, not just a p-value.
-    Correlation is not causation here: say why in the notebook.
-    """
-    raise NotImplementedError
+    # חלוקה לניצחונות מול הפסדים לפי FG3_RATE (מנוטרל קצב משחק)
+    wins = merged[merged["WIN"] == 1]["FG3_RATE"].dropna()
+    losses = merged[merged["WIN"] == 0]["FG3_RATE"].dropna()
+
+    mean_win = wins.mean()
+    mean_loss = losses.mean()
+    diff = mean_win - mean_loss
+
+    # מבחן t לשני מדגמים בלתי תלויים (Welch's t-test)
+    t_stat, p_value = ttest_ind(wins, losses, equal_var=False)
+
+    # גודל אפקט: Cohen's d
+    pooled_std = math.sqrt((wins.var(ddof=1) + losses.var(ddof=1)) / 2)
+    cohens_d = diff / pooled_std
+
+    # קורלציה פשוטה בין FG3_RATE ל-WIN
+    corr = merged["FG3_RATE"].corr(merged["WIN"])
+
+    return {
+        "n_team_games": len(merged),
+        "fg3_rate_wins": round(mean_win, 4),
+        "fg3_rate_losses": round(mean_loss, 4),
+        "diff": round(diff, 4),
+        "p_value": round(p_value, 6),
+        "cohens_d": round(cohens_d, 4),
+        "correlation": round(corr, 4),
+    }
