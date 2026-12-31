@@ -8,7 +8,7 @@ A Python data analysis project exploring home-court advantage, team improvement 
 * **Three-point volume alone doesn't predict wins:** Controlling for game pace using `FG3_RATE` (`3PA / FGA`), wins (**39.79%**) and losses (**40.24%**) look nearly identical (diff = -0.45%, **p = 0.12**, Cohen's d = -0.06, r = -0.03). Correlation ≠ causation here as well—shooting accuracy, roster talent, and game state (trailing teams forcing late threes) all matter.
 
 ## Data
-* Source: Kaggle **NBA Games** dataset (`games.csv` and `games_details.csv`, seasons 2003–2022).
+* Source: Kaggle **NBA Games** dataset (`games.csv` and `games_details.csv`, seasons 2004–2022).
 * **Regular-season games only:** Filtered using `GAME_ID` (`// 10_000_000 == 2`) to remove preseason and playoff games. Mixing them in caused teams in 2021–22 to show 86–110 games instead of 82, which would skew both the half-season split and overall home-court baseline.
 
 ## How I Used AI

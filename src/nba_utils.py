@@ -1,14 +1,12 @@
-"""Reusable functions for the NBA week-1 analysis.
+"""Reusable functions for the NBA games analysis.
 
-Infrastructure (loading, cleaning, reshaping, merging) is implemented and
-tested, so session time goes to the analysis itself. The three analysis
-functions are yours to implement in VS Code with your coding agent, then
-import from notebooks/nba_analysis.ipynb.
+Loading, cleaning, reshaping and merging utilities, plus the three
+analysis functions used in notebooks/nba_analysis.ipynb:
+home-court advantage, second-half improvement, and three-point
+rate vs winning.
 
-Dataset: Kaggle "NBA Games" (games.csv + games_details.csv), seasons
-2004-2022. In games.csv, SEASON is the year the season started
-(e.g. 2021 = the 2021-22 season) and each row is one game.
-games_details.csv is one row per player per game and has no win column.
+Dataset: Kaggle "NBA Games" (games.csv + games_details.csv).
+SEASON is the year the season started (2021 = 2021-22).
 """
 import pandas as pd
 import math
