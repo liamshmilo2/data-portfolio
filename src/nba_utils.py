@@ -11,6 +11,8 @@ Dataset: Kaggle "NBA Games" (games.csv + games_details.csv), seasons
 games_details.csv is one row per player per game and has no win column.
 """
 import pandas as pd
+import math
+from scipy.stats import binomtest
 
 GAMES_COLUMNS = [
     "GAME_DATE_EST", "GAME_ID", "HOME_TEAM_ID", "VISITOR_TEAM_ID",
@@ -45,6 +47,18 @@ def clean_games(df: pd.DataFrame) -> pd.DataFrame:
     return out
 
 
+def regular_season_games(df: pd.DataFrame) -> pd.DataFrame:
+    """Regular-season games only, across all seasons.
+
+    GAME_ID's first digit encodes the game type (1 = preseason,
+    2 = regular season, 4 = playoffs) -- the contamination found in the
+    2026-12-28 sanity check. Q1 must use this too: home advantage computed
+    on the raw file would mix preseason and playoff games into every
+    season, not just into Q2/Q3.
+    """
+    return df[df["GAME_ID"] // 10_000_000 == 2].reset_index(drop=True)
+
+
 def to_team_games(df: pd.DataFrame, season: int = 2021,
                   regular_season_only: bool = True) -> pd.DataFrame:
     """One row per team per game (long format) for a single season.
@@ -61,7 +75,7 @@ def to_team_games(df: pd.DataFrame, season: int = 2021,
     """
     season_df = df[df["SEASON"] == season]
     if regular_season_only:
-        season_df = season_df[season_df["GAME_ID"] // 10_000_000 == 2]
+        season_df = regular_season_games(season_df)
     if season_df.empty:
         raise ValueError(f"No games for SEASON={season}. Available: "
                          f"{sorted(df['SEASON'].dropna().unique())}")
@@ -108,9 +122,15 @@ def build_team_game_details(games: pd.DataFrame,
         details.groupby(["GAME_ID", "TEAM_ID"], as_index=False)[["FGA", "FG3A", "FTA", "TO"]]
                .sum()
     )
-    merged = to_team_games(games, season=season).merge(
+    team_games = to_team_games(games, season=season)
+    merged = team_games.merge(
         team_shots, on=["GAME_ID", "TEAM_ID"], how="inner"
     )
+    # An inner merge silently drops team-games with no player rows in
+    # games_details.csv. Report coverage so a short merge is a finding,
+    # not a hidden bias in Q3 (expect 2,460 rows for 2021-22).
+    print(f"build_team_game_details: {len(merged)} of {len(team_games)} "
+          f"team-games matched ({len(team_games) - len(merged)} dropped)")
     merged["FG3_RATE"] = merged["FG3A"] / merged["FGA"]
     merged["PACE_PROXY"] = merged["FGA"] + 0.44 * merged["FTA"] + merged["TO"]
     return merged
@@ -121,15 +141,25 @@ def build_team_game_details(games: pd.DataFrame,
 # --------------------------------------------------------------------------
 
 def home_advantage(df: pd.DataFrame) -> dict:
-    """Q1: Home win rate vs 50%: binomial test (p-value) + effect size.
+    """Q1: Home win rate vs 50%: binomial test (p-value) + effect size."""
+    reg_df = regular_season_games(df)
+    n_games = len(reg_df)
+    home_wins = int(reg_df["HOME_TEAM_WINS"].sum())
+    home_win_rate = home_wins / n_games
 
-    TODO (tonight): use scipy.stats.binomtest on HOME_TEAM_WINS, and
-    Cohen's h = 2*arcsin(sqrt(p)) - 2*arcsin(sqrt(0.5)).
-    Return {"n_games": ..., "home_win_rate": ..., "p_value": ...,
-            "cohens_h": ...}.
-    Decide first: all seasons, or one season? Say why in the notebook.
-    """
-    raise NotImplementedError
+    # השערת האפס: p=0.5 (אין יתרון ביתיות, סיכוי של 50/50)
+    test = binomtest(k=home_wins, n=n_games, p=0.5)
+    p_value = test.pvalue
+
+    # גודל האפקט: Cohen's h
+    cohens_h = 2 * math.asin(math.sqrt(home_win_rate)) - 2 * math.asin(math.sqrt(0.5))
+
+    return {
+        "n_games": n_games,
+        "home_win_rate": round(home_win_rate, 4),
+        "p_value": p_value,
+        "cohens_h": round(cohens_h, 4),
+    }
 
 
 def second_half_improvement(df: pd.DataFrame, season: int = 2021,
